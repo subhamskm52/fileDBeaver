@@ -1,0 +1,83 @@
+:root {
+  --bg-app: #1e1f22;
+  --bg-panel: #252629;
+  --bg-panel-alt: #2b2d30;
+  --bg-hover: #35373b;
+  --bg-active: #3d3f44;
+  --bg-toolbar: #2b2d30;
+  --bg-tab: #2b2d30;
+  --bg-tab-active: #1e1f22;
+  --bg-input: #3c3f41;
+  --border: #43454a;
+  --border-light: #4e5254;
+  --text: #dfe1e5;
+  --text-muted: #9da0a6;
+  --text-dim: #6c7075;
+  --accent: #4a9eff;
+  --accent-hover: #6bb0ff;
+  --success: #6aab73;
+  --warning: #d4a056;
+  --error: #e06c75;
+  --sidebar-width: 260px;
+  --toolbar-height: 36px;
+  --tab-height: 32px;
+  --status-height: 24px;
+  --font-ui: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg-app);
+  -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: inherit;
+}
+
+input[type='file'] {
+  display: none;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-panel);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-light);
+  border-radius: 5px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #5a5e62;
+}
