@@ -25,24 +25,69 @@
 <aside class="sidebar" style="width: {appState.sidebarWidth}px">
   <div class="sidebar-header">
     <span class="title">Database Navigator</span>
+    <button
+      class="icon-btn"
+      title="Open SQL Query Editor"
+      onclick={() => appState.openNewQueryConsole()}
+    >
+      ⚡ +SQL
+    </button>
   </div>
 
   <div class="tree">
-    <div class="tree-node root">
+    <!-- WASM Database Tables Section -->
+    <div class="section-title">
+      <span class="tree-icon">🗄️</span>
+      <span>FileDB Tables ({appState.dbTables.length})</span>
+      <button
+        class="refresh-btn"
+        title="Re-query sqlite_master to update database table list"
+        onclick={() => appState.refreshDbTables()}
+      >
+        🔄
+      </button>
+    </div>
+
+    {#if appState.dbTables.length === 0}
+      <div class="empty-hint">No database tables imported yet</div>
+    {:else}
+      <ul class="file-list">
+        {#each appState.dbTables as tbl (tbl.name)}
+          <li>
+            <button
+              class="file-item"
+              class:active={appState.activeTab?.tableName === tbl.name}
+              onclick={() => appState.openTabForTable(tbl.name)}
+            >
+              <span class="file-icon">📋</span>
+              <span class="file-info">
+                <span class="file-name">{tbl.name}</span>
+                <span class="file-meta">{tbl.columns.length} cols · {tbl.rowCount} rows</span>
+              </span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    <div class="divider"></div>
+
+    <!-- Virtual Filesystem Section -->
+    <div class="section-title">
       <span class="tree-icon">📁</span>
-      <span class="tree-label">Local Files (memfs)</span>
+      <span>Local Files (/data/)</span>
     </div>
 
     {#if appState.files.length === 0}
-      <div class="empty-hint">Import a file to begin</div>
+      <div class="empty-hint">Import a CSV / JSON file to begin</div>
     {:else}
       <ul class="file-list">
         {#each appState.files as file (file.path)}
           <li>
             <button
               class="file-item"
-              class:active={appState.activeTab?.file.path === file.path}
-              onclick={() => appState.openTab(file)}
+              class:active={appState.activeTab?.file?.path === file.path}
+              onclick={() => appState.openTabForFile(file)}
             >
               <span class="file-icon">{formatIcon(file.format)}</span>
               <span class="file-info">
@@ -64,8 +109,10 @@
   </div>
 
   <div class="sidebar-footer">
-    <div class="path-label">Virtual path prefix</div>
-    <code class="path-value">/data/</code>
+    <div class="path-label">Engine status</div>
+    <code class="path-value">
+      {appState.wasmStatus.loaded ? 'FileDB WASM Core Active' : 'Loading Engine...'}
+    </code>
   </div>
 </aside>
 
@@ -76,11 +123,14 @@
     background: var(--bg-panel);
     border-right: 1px solid var(--border);
     flex-shrink: 0;
-    min-width: 180px;
+    min-width: 200px;
     max-width: 400px;
   }
 
   .sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     padding: 8px 12px;
     border-bottom: 1px solid var(--border);
     background: var(--bg-panel-alt);
@@ -94,29 +144,68 @@
     color: var(--text-muted);
   }
 
+  .icon-btn {
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 3px;
+    background: rgba(74, 158, 255, 0.15);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .icon-btn:hover {
+    background: rgba(74, 158, 255, 0.25);
+  }
+
   .tree {
     flex: 1;
     overflow-y: auto;
     padding: 8px 0;
   }
 
-  .tree-node.root {
+  .section-title {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 4px 12px;
-    font-weight: 500;
+    padding: 6px 12px;
+    font-size: 11px;
+    font-weight: 600;
     color: var(--text);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .refresh-btn {
+    margin-left: auto;
+    font-size: 10px;
+    padding: 1px 4px;
+    border-radius: 3px;
+    background: transparent;
+    opacity: 0.7;
+    color: var(--text-muted);
+  }
+
+  .refresh-btn:hover {
+    opacity: 1;
+    background: var(--bg-hover);
+    color: var(--accent);
+  }
+
+  .divider {
+    height: 1px;
+    background: var(--border);
+    margin: 8px 12px;
   }
 
   .tree-icon {
-    font-size: 14px;
+    font-size: 13px;
   }
 
   .empty-hint {
-    padding: 12px 24px;
+    padding: 8px 24px;
     color: var(--text-dim);
     font-style: italic;
+    font-size: 11px;
   }
 
   .file-list {
@@ -171,6 +260,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 12px;
+    color: var(--text);
   }
 
   .file-meta {

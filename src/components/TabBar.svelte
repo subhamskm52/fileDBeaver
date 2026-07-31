@@ -4,7 +4,7 @@
 
 <div class="tab-bar">
   {#if appState.tabs.length === 0}
-    <span class="no-tabs">No files open</span>
+    <span class="no-tabs">No queries or tables open</span>
   {:else}
     {#each appState.tabs as tab (tab.id)}
       <button
@@ -12,8 +12,10 @@
         class:active={appState.activeTabId === tab.id}
         onclick={() => (appState.activeTabId = tab.id)}
       >
-        <span class="tab-icon">{tab.file.format === 'json' || tab.file.format === 'jsonl' ? '{ }' : '📊'}</span>
-        <span class="tab-name">{tab.file.name}</span>
+        <span class="tab-icon">
+          {tab.type === 'query' ? '⚡' : tab.file?.format === 'json' ? '{ }' : '📊'}
+        </span>
+        <span class="tab-name">{tab.title}</span>
         <span
           class="tab-close"
           role="button"
@@ -32,6 +34,14 @@
       </button>
     {/each}
   {/if}
+
+  <button
+    class="add-tab-btn"
+    title="Open new SQL Console"
+    onclick={() => appState.openNewQueryConsole()}
+  >
+    + SQL
+  </button>
 </div>
 
 <style>
@@ -50,6 +60,7 @@
     line-height: var(--tab-height);
     color: var(--text-dim);
     font-style: italic;
+    font-size: 12px;
   }
 
   .tab {
@@ -104,5 +115,19 @@
   .tab-close:hover {
     background: var(--bg-active);
     color: var(--text);
+  }
+
+  .add-tab-btn {
+    height: var(--tab-height);
+    padding: 0 10px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent);
+    opacity: 0.8;
+  }
+
+  .add-tab-btn:hover {
+    opacity: 1;
+    background: var(--bg-hover);
   }
 </style>

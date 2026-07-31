@@ -7,16 +7,30 @@
 
   <span class="spacer"></span>
 
-  {#if appState.activeTab}
-    <span class="status-item mono">{appState.activeTab.file.path}</span>
+  {#if appState.activeTab?.tableName}
+    <span class="status-item mono">Table: {appState.activeTab.tableName}</span>
   {/if}
+
+  <span class="status-item">
+    Tables: {appState.dbTables.length}
+  </span>
 
   <span class="status-item">
     Files: {appState.files.length}
   </span>
 
-  <span class="status-item" class:ok={appState.wasmStatus.loaded && !appState.wasmStatus.error} class:warn={!!appState.wasmStatus.error}>
-    WASM: {appState.wasmStatus.loading ? 'loading...' : appState.wasmStatus.error ? 'stub' : appState.wasmStatus.loaded ? 'ready' : 'idle'}
+  <span
+    class="status-item"
+    class:ok={appState.wasmStatus.loaded && !appState.wasmStatus.error}
+    class:warn={!!appState.wasmStatus.error}
+  >
+    FileDB WASM: {appState.wasmStatus.loading
+      ? 'loading...'
+      : appState.wasmStatus.error
+        ? 'error'
+        : appState.wasmStatus.loaded
+          ? 'ready'
+          : 'idle'}
   </span>
 </footer>
 

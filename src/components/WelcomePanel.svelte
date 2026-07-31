@@ -14,43 +14,65 @@
       input.value = '';
     }
   }
+
+  function handleDrop(e: DragEvent) {
+    e.preventDefault();
+    if (e.dataTransfer?.files.length) {
+      appState.importFiles(e.dataTransfer.files);
+    }
+  }
+
+  function handleDragOver(e: DragEvent) {
+    e.preventDefault();
+  }
 </script>
 
-<div class="welcome">
+<div
+  class="welcome"
+  ondrop={handleDrop}
+  ondragover={handleDragOver}
+  role="region"
+  aria-label="Welcome File Drop Area"
+>
   <div class="welcome-card">
-    <div class="logo">FileDB</div>
-    <h1>Lightweight ETL Workbench</h1>
+    <div class="logo">⚡ FileDB Beaver</div>
+    <h1>High-Performance C++ WASM Database Workbench</h1>
     <p class="subtitle">
-      Import CSV, JSON, TSV, or JSONL files into browser memory and process them with your C++ WASM engine.
+      Import CSV, JSON, and TSV files directly into your browser's C++ FileDB WASM engine and run high-speed SQL <code>SELECT</code> queries.
     </p>
 
     <div class="steps">
       <div class="step">
         <span class="step-num">1</span>
         <div>
-          <strong>Import</strong>
-          <span>Load files into memfs at <code>/data/</code></span>
+          <strong>Import Data</strong>
+          <span>Load CSV / JSON files into FileDB WASM engine memory</span>
         </div>
       </div>
       <div class="step">
         <span class="step-num">2</span>
         <div>
-          <strong>Preview</strong>
-          <span>Browse tabular data in a DBeaver-style grid</span>
+          <strong>Run SELECT Queries</strong>
+          <span>Execute custom SQL <code>SELECT * FROM "table" WHERE ...</code></span>
         </div>
       </div>
       <div class="step">
         <span class="step-num">3</span>
         <div>
-          <strong>Run</strong>
-          <span>Send the virtual path to your C++ WASM core</span>
+          <strong>Display Results</strong>
+          <span>View, filter, and inspect execution metrics in real-time</span>
         </div>
       </div>
     </div>
 
-    <button class="import-btn" onclick={triggerImport}>
-      Import File
-    </button>
+    <div class="button-row">
+      <button class="import-btn" onclick={triggerImport}>
+        📂 Import File
+      </button>
+      <button class="console-btn" onclick={() => appState.openNewQueryConsole('SELECT * FROM "abc"')}>
+        ⚡ Open SQL Console
+      </button>
+    </div>
 
     <input
       bind:this={fileInput}
@@ -58,6 +80,7 @@
       accept=".csv,.tsv,.json,.jsonl,.ndjson,.txt"
       multiple
       onchange={onFilesSelected}
+      style="display: none;"
     />
   </div>
 </div>
@@ -72,9 +95,13 @@
   }
 
   .welcome-card {
-    max-width: 480px;
+    max-width: 520px;
     padding: 40px;
     text-align: center;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
   }
 
   .logo {
@@ -87,7 +114,7 @@
 
   h1 {
     font-size: 18px;
-    font-weight: 500;
+    font-weight: 600;
     margin: 0 0 8px;
     color: var(--text);
   }
@@ -95,7 +122,8 @@
   .subtitle {
     color: var(--text-muted);
     line-height: 1.5;
-    margin: 0 0 32px;
+    margin: 0 0 28px;
+    font-size: 13px;
   }
 
   .steps {
@@ -104,6 +132,10 @@
     gap: 16px;
     text-align: left;
     margin-bottom: 32px;
+    background: var(--bg-panel-alt);
+    padding: 16px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
   }
 
   .step {
@@ -116,7 +148,7 @@
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    background: var(--bg-panel-alt);
+    background: var(--bg-panel);
     border: 1px solid var(--border);
     display: flex;
     align-items: center;
@@ -149,16 +181,37 @@
     color: var(--accent);
   }
 
+  .button-row {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+  }
+
   .import-btn {
-    padding: 8px 24px;
+    padding: 9px 20px;
     background: var(--accent);
     color: #fff;
     border-radius: 4px;
-    font-weight: 500;
+    font-weight: 600;
+    font-size: 13px;
     transition: background 0.15s;
   }
 
   .import-btn:hover {
     background: var(--accent-hover);
+  }
+
+  .console-btn {
+    padding: 9px 20px;
+    background: #238636;
+    color: #fff;
+    border-radius: 4px;
+    font-weight: 600;
+    font-size: 13px;
+    transition: background 0.15s;
+  }
+
+  .console-btn:hover {
+    background: #2ea043;
   }
 </style>

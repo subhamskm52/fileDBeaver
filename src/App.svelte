@@ -23,12 +23,8 @@
       <TabBar />
 
       <div class="content">
-        {#if appState.activeTab && appState.activePreview}
-          <DataPreview
-            preview={appState.activePreview}
-            filePath={appState.activeTab.file.path}
-            format={appState.activeTab.file.format}
-          />
+        {#if appState.activeTab}
+          <DataPreview tab={appState.activeTab} />
         {:else}
           <WelcomePanel />
         {/if}
