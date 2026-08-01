@@ -1,108 +1,191 @@
-# FileDB Beaver — Architecture Overview
+# Architecture & Data Flow
 
-Welcome to **FileDB Beaver**, a lightweight, high-performance database workbench built with **Svelte 5** and **C++ WebAssembly (WASM)**.
-
-This document explains how the application is built, how data flows through the system, and how the JavaScript frontend communicates with the underlying C++ database engine running natively inside the browser.
+How **FileDB** (SolidJS UI) talks to the **C++ WASM** database engine.
 
 ---
 
-## High-Level Architecture Diagram
+## Layer diagram
 
 ```mermaid
-flowchart TD
-    subgraph Browser_UI ["Browser UI (Svelte 5 Layer)"]
-        UI[User Action: Import File / Run SELECT Query]
-        Comp[Components: Toolbar / DataPreview / Sidebar]
-        State[AppState Class: app-state.svelte.ts]
+flowchart TB
+    subgraph UI["UI Layer (SolidJS)"]
+        IDX[index.jsx]
+        APP[App.jsx]
+        COMP[Toolbar / Sidebar / TabBar / DataPreview / Welcome / StatusBar]
     end
 
-    subgraph WASM_Bridge ["WASM Integration Layer"]
-        Bridge[wasm-engine.ts]
-        Glue[filedb-wasm.js Emscripten Glue]
-        VFS[Emscripten Virtual File System /VFS/]
+    subgraph STATE["State Layer"]
+        STORE[store.js]
+        MEM[memfs-store.js]
     end
 
-    subgraph CPP_Engine ["C++ Database Core (WebAssembly)"]
-        Binary[filedb-wasm.wasm]
-        DBOpen[db_open :memory:]
-        Importer[db_import_csv C++ CsvImporter]
-        Execute[db_execute SQL Statement]
-        Query[db_query SELECT Query]
-        SQLite[(SQLite In-Memory DB)]
+    subgraph BRIDGE["WASM Bridge"]
+        ENG[wasm-engine.js]
+        GLUE[filedb-wasm.js]
+        VFS[Emscripten FS / VFS]
     end
 
-    UI --> Comp
-    Comp --> State
-    State --> Bridge
-    Bridge --> VFS
-    Bridge --> Glue
-    Glue --> Binary
-    Binary --> DBOpen
-    Binary --> Importer
-    Binary --> Execute
-    Binary --> Query
-    Importer --> SQLite
-    Execute --> SQLite
-    Query --> SQLite
-    Query -- Formatted text output --> Bridge
-    Bridge -- Parsed TablePreview --> State
-    State -- Reactive Updates --> Comp
+    subgraph CPP["C++ WASM"]
+        WASM[filedb-wasm.wasm]
+        OPEN[db_open]
+        IMP[db_import_csv]
+        EXEC[db_execute]
+        Q[db_query]
+        SQL[(SQLite :memory:)]
+    end
+
+    IDX --> APP --> COMP
+    COMP --> STORE
+    STORE --> MEM
+    STORE --> ENG
+    ENG --> GLUE --> WASM
+    ENG --> VFS
+    WASM --> OPEN & IMP & EXEC & Q
+    IMP & EXEC & Q --> SQL
+    Q --> ENG
+    ENG --> STORE
+    STORE --> COMP
 ```
 
 ---
 
-## Core Technical Concepts
+## Application bootstrap
 
-### 1. In-Browser C++ Database Engine (WebAssembly)
-Unlike traditional web apps that send SQL queries to a backend server over the network, FileDB Beaver runs a compiled C++ database engine directly inside the user's browser tab using WebAssembly (`.wasm`).
-
-The C++ source code is compiled using **Emscripten** into two output files:
-- **`public/wasm/filedb-wasm.wasm`**: The binary WebAssembly machine code containing SQLite and the FileDB C++ engine (`db_open`, `db_import_csv`, `db_execute`, `db_query`).
-- **`src/lib/wasm/filedb-wasm.js`**: The JavaScript glue code that loads the `.wasm` binary, provides memory management (`HEAPU8`), exports the Emscripten Virtual File System (`mod.FS`), and bridges JavaScript strings to C++ pointers (`mod.ccall`).
-
-### 2. Emscripten Virtual File System (VFS)
-WebAssembly binaries run in a secure sandbox and cannot access your physical hard drive directly.
-To import a file (e.g. `abc.csv`):
-1. The user picks a file in the browser UI.
-2. The frontend reads the file content as text or binary.
-3. The content is written to Emscripten's in-memory Virtual File System at `/abc.csv` using `mod.FS.writeFile('/abc.csv', content)`.
-4. The C++ engine reads `/abc.csv` inside WASM memory using standard C++ file streams (`std::ifstream`), parses the headers and rows, and builds an in-memory database table.
-
-### 3. Query Execution Lifecycle
-When you execute a SQL query (e.g., `SELECT * FROM "abc"`):
-1. **User Action**: You press **Execute Query** (`Ctrl+Enter`) in [`DataPreview.svelte`](file:///Users/subham/CLionProjects/FileDbeaver/src/components/DataPreview.svelte).
-2. **State Dispatch**: `appState.executeActiveTabQuery()` calls `queryWasmDb(sql)` in [`wasm-engine.ts`](file:///Users/subham/CLionProjects/FileDbeaver/src/lib/wasm-engine.ts).
-3. **C++ Invocation**: `queryWasmDb()` uses Emscripten's `ccall('db_query', 'string', ['string'], [sql])` to execute the query against the WASM database instance.
-4. **C++ Formatting**: C++ executes SQLite callback loops and outputs a formatted string representation (`columnName=value\n\n`).
-5. **JS Parsing**: `parseDbQueryResult()` splits the string blocks into structured column names and row objects `{ columns: string[], rows: Record<string, string>[] }`.
-6. **Reactive Render**: Svelte 5's fine-grained reactivity automatically updates the HTML data grid in milliseconds with zero manual DOM manipulation.
+1. Browser loads `index.html` → `src/index.jsx`.
+2. `index.jsx` renders `App.jsx` and imports `app.css` + `components/ui.css`.
+3. `App.jsx` runs `onMount(() => initEngine())`.
+4. `initEngine()` in `store.js`:
+   - Calls `loadWasmEngine()` → loads `filedb-wasm.js`, runs `db_open(':memory:')`.
+   - If no files exist, imports built-in sample `abc.csv`.
+   - Otherwise syncs existing memfs files into WASM and refreshes table list.
 
 ---
 
-## Data Flow Walkthrough: File Import Step-by-Step
+## File import flow
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Toolbar
+    participant Store as store.js
+    participant Mem as memfs-store.js
+    participant Eng as wasm-engine.js
+    participant VFS as Emscripten VFS
+    participant CPP as C++ WASM
+
+    User->>Toolbar: Click Import / drop file
+    Toolbar->>Store: importFiles([file])
+    Store->>Mem: importFileToMemfs(file)
+    Mem-->>Store: ImportedFile metadata
+    Store->>Eng: importFileToWasmDb(name, text, format, tableName)
+    Eng->>VFS: FS.writeFile('/filename.csv', content)
+    Eng->>CPP: db_execute('DROP TABLE IF EXISTS ...')
+    Eng->>CPP: db_import_csv('/filename.csv', 'table_name')
+    Eng->>CPP: db_query('SELECT * FROM "table_name"')
+    CPP-->>Eng: raw text (col=value blocks)
+    Eng-->>Store: { tableName, queryResult }
+    Store->>Store: refreshDbTables()
+    Store->>Store: openTabForFile(file, queryResult)
+    Store-->>User: Sidebar + grid update
+```
+
+### Step detail
+
+| Step | Code location | What happens |
+|------|---------------|--------------|
+| 1 | `Toolbar.jsx` / `WelcomePanel.jsx` | Hidden `<input type="file">` or drag-drop → `importFiles()` |
+| 2 | `store.importFiles` | Loop each `File`, read as text |
+| 3 | `memfs-store.importFileToMemfs` | Copy bytes to memfs `/data/<name>` for sidebar file list |
+| 4 | `wasm-engine.importFileToWasmDb` | Write CSV to **Emscripten** path `/<name>.csv` |
+| 5 | `ccall('db_import_csv', ...)` | C++ `CsvImporter` creates table + inserts rows |
+| 6 | `queryWasmDb('SELECT * ...')` | Initial grid data for the new tab |
+| 7 | `getDatabaseTables()` | Updates sidebar table list from `sqlite_master` |
+
+**Important:** There are two filesystems:
+
+- **memfs** (`/data/`) — JS-side file browser metadata.
+- **Emscripten VFS** (`/abc.csv`, etc.) — what C++ actually reads.
+
+Import passes file **content** straight into Emscripten VFS; memfs is parallel bookkeeping.
+
+---
+
+## SQL query flow
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant DP as DataPreview.jsx
+    participant Store as store.js
+    participant Eng as wasm-engine.js
+    participant CPP as db_query
+
+    User->>DP: Ctrl+Enter or Execute
+    DP->>Store: executeActiveTabQuery(sql)
+    Store->>Eng: queryWasmDb(sql)
+    Eng->>CPP: ccall('db_query', 'string', ['string'], [sql])
+    CPP-->>Eng: formatted text output
+    Eng->>Eng: parseDbQueryResult()
+    Eng-->>Store: { preview, executionTimeMs, rawOutput }
+    Store->>Store: setAppState tabs[idx].result
+    DP-->>User: Grid or raw view updates
+```
+
+### WASM text format → grid
+
+C++ `db_query` returns text like:
 
 ```
-[User selects file.csv] 
-       │
-       ▼
-Toolbar.svelte / WelcomePanel.svelte (onchange event)
-       │
-       ▼
-appState.importFiles([file])  (src/lib/app-state.svelte.ts)
-       │
-       ├─► importFileToMemfs(file)  --> Stores copy in browser memfs
-       │
-       ▼
-importFileToWasmDb(fileName, text, format)  (src/lib/wasm-engine.ts)
-       │
-       ├─► mod.FS.writeFile('/fileName.csv', text)  --> Writes to WASM VFS
-       ├─► mod.ccall('db_execute', ..., 'DROP TABLE IF EXISTS "tbl"')
-       ├─► mod.ccall('db_import_csv', ..., ['/fileName.csv', 'tbl'])  --> C++ Importer
-       └─► mod.ccall('db_query', ..., 'SELECT * FROM "tbl"')  --> Initial Preview Query
-       │
-       ▼
-appState.refreshDbTables()  --> Runs SELECT name FROM sqlite_master WHERE type='table'
-       │
-       ▼
-UI updates left sidebar + opens active grid tab for newly imported dataset!
+product_id=101
+product_name=iPhone 15
+price=799.99
+
+product_id=102
+product_name=Galaxy S24
+price=749.99
 ```
+
+`parseDbQueryResult()` in `wasm-engine.js`:
+
+- Splits on blank lines → one row per block.
+- Each line `column=value` → `row[column] = value`.
+- Collects unique column names across rows.
+
+`DataPreview.jsx` renders `result.preview.columns` and `result.preview.rows`.
+
+---
+
+## C++ API surface (current engine)
+
+Exposed from your separate C++ repo via `extern "C"`:
+
+| Function | Args | Returns | Used when |
+|----------|------|---------|-----------|
+| `db_open` | `const char* path` | `int` status | App start (`:memory:`) |
+| `db_import_csv` | csv path, table name | `int` status | File import |
+| `db_execute` | SQL string | `int` status | `DROP TABLE IF EXISTS` before re-import |
+| `db_query` | SQL string | `const char*` text | All SELECT / metadata queries |
+
+All JS access goes through Emscripten `mod.ccall(name, returnType, argTypes, args)`.
+
+---
+
+## SolidJS reactivity notes
+
+- `appState` is a Solid store — reading `appState.tabs` in JSX auto-subscribes.
+- `activeTab()` is a plain function; call it in JSX so it re-runs when `activeTabId` or `tabs` change.
+- Tab SQL edits use `setAppState('tabs', idx, 'sqlQuery', value)` so the store notifies subscribers.
+- Components stay thin: no WASM imports in `.jsx` files.
+
+---
+
+## Build & runtime
+
+| Piece | Role |
+|-------|------|
+| Vite | Bundles Solid JSX, resolves `import createModule from './wasm/filedb-wasm.js'` |
+| `vite-plugin-node-polyfills` | `buffer`, `process`, etc. required by memfs |
+| `locateFile` in `loadWasmEngine` | Maps `filedb-wasm.wasm` URL to `/wasm/filedb-wasm.wasm` at runtime |
+| `import.meta.url` fallback | Glue also resolves wasm next to `filedb-wasm.js` in dev |
+
+See [WASM.md](./WASM.md) for wasm path resolution and adding more modules.

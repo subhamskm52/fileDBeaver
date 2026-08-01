@@ -1,0 +1,240 @@
+import { createStore } from 'solid-js/store';
+import { initMemfs, importFileToMemfs, listImportedFiles, readFileContent, removeFile } from './lib/memfs-store';
+import {
+  loadWasmEngine,
+  importFileToWasmDb,
+  queryWasmDb,
+  getWasmStatus,
+  getDatabaseTables,
+  sanitizeTableName,
+} from './lib/wasm-engine';
+
+const SAMPLE_CSV = `product_id,product_name,category,price,in_stock,rating,launch_date
+101,iPhone 15,Electronics,799.99,true,4.8,2023-09-22
+102,Galaxy S24,Electronics,749.99,true,4.7,2024-01-17
+103,MacBook Air,Computers,1199.00,true,4.9,2024-03-08
+104,Office Chair,Furniture,189.50,false,4.3,2022-11-15
+105,Mechanical Keyboard,Accessories,129.99,true,4.6,2023-05-10
+106,27 Inch Monitor,Computers,299.99,true,4.5,2024-02-20
+107,Wireless Mouse,Accessories,49.99,true,4.4,2022-08-12
+108,Standing Desk,Furniture,399.00,false,4.7,2023-07-01`;
+
+initMemfs();
+
+export const [appState, setAppState] = createStore({
+  files: listImportedFiles(),
+  dbTables: [],
+  tabs: [],
+  activeTabId: null,
+  wasmStatus: getWasmStatus(),
+  statusMessage: 'Initializing...',
+  sidebarWidth: 260,
+  queryHistory: [],
+});
+
+export function activeTab() {
+  return appState.tabs.find((tab) => tab.id === appState.activeTabId) ?? null;
+}
+
+export async function initEngine() {
+  setAppState('statusMessage', 'Loading FileDB WASM engine...');
+  await loadWasmEngine();
+  setAppState('wasmStatus', getWasmStatus());
+
+  if (appState.wasmStatus.error) {
+    setAppState('statusMessage', `WASM load error: ${appState.wasmStatus.error}`);
+    return;
+  }
+
+  setAppState('statusMessage', 'FileDB WASM Engine ready');
+
+  if (appState.files.length === 0) {
+    const sampleFile = new File([SAMPLE_CSV], 'abc.csv', { type: 'text/csv' });
+    await importFiles([sampleFile]);
+  } else {
+    for (const file of appState.files) {
+      try {
+        const content = readFileContent(file.path);
+        await importFileToWasmDb(file.name, content, file.format, file.tableName);
+      } catch (e) {
+        console.warn(`Failed to sync ${file.name} to WASM DB:`, e);
+      }
+    }
+    refreshDbTables();
+    if (appState.files.length > 0 && appState.tabs.length === 0) {
+      openTabForFile(appState.files[0]);
+    }
+  }
+}
+
+export function refreshDbTables() {
+  setAppState('dbTables', getDatabaseTables());
+}
+
+export async function importFiles(fileList) {
+  const files = Array.from(fileList);
+  if (files.length === 0) return;
+
+  setAppState('statusMessage', `Importing ${files.length} file(s) into FileDB WASM...`);
+
+  for (const file of files) {
+    const imported = await importFileToMemfs(file);
+    const tableName = sanitizeTableName(imported.name);
+    imported.tableName = tableName;
+
+    try {
+      const text = await file.text();
+      const { queryResult } = await importFileToWasmDb(file.name, text, imported.format, tableName);
+
+      setAppState(
+        'files',
+        listImportedFiles().map((f) => ({
+          ...f,
+          tableName: sanitizeTableName(f.name),
+        }))
+      );
+
+      refreshDbTables();
+      openTabForFile(imported, queryResult);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`Import failed for ${file.name}:`, err);
+      setAppState('statusMessage', `Error importing ${file.name}: ${message}`);
+    }
+  }
+
+  setAppState('statusMessage', `Successfully imported ${files.length} file(s) into FileDB WASM`);
+}
+
+export function openTabForFile(file, precomputedResult) {
+  const tableName = file.tableName || sanitizeTableName(file.name);
+  const existing = appState.tabs.find((tab) => tab.file?.path === file.path);
+
+  if (existing) {
+    setAppState('activeTabId', existing.id);
+    if (!existing.result && precomputedResult) {
+      const idx = appState.tabs.findIndex((t) => t.id === existing.id);
+      setAppState('tabs', idx, 'result', precomputedResult);
+    }
+    return;
+  }
+
+  const sqlQuery = `SELECT * FROM "${tableName}"`;
+  const result = precomputedResult || queryWasmDb(sqlQuery);
+
+  const tab = {
+    id: crypto.randomUUID(),
+    title: file.name,
+    type: 'file',
+    file,
+    tableName,
+    sqlQuery,
+    result,
+  };
+
+  setAppState('tabs', (tabs) => [...tabs, tab]);
+  setAppState('activeTabId', tab.id);
+}
+
+export function openTabForTable(tableName) {
+  const existing = appState.tabs.find((tab) => tab.tableName === tableName && tab.type === 'file');
+  if (existing) {
+    setAppState('activeTabId', existing.id);
+    return;
+  }
+
+  const sqlQuery = `SELECT * FROM "${tableName}"`;
+  const result = queryWasmDb(sqlQuery);
+
+  const tab = {
+    id: crypto.randomUUID(),
+    title: tableName,
+    type: 'file',
+    tableName,
+    sqlQuery,
+    result,
+  };
+
+  setAppState('tabs', (tabs) => [...tabs, tab]);
+  setAppState('activeTabId', tab.id);
+}
+
+export function openNewQueryConsole(initialSql = 'SELECT * FROM "abc"') {
+  const tab = {
+    id: crypto.randomUUID(),
+    title: `SQL Console ${appState.tabs.filter((t) => t.type === 'query').length + 1}`,
+    type: 'query',
+    sqlQuery: initialSql,
+    result: queryWasmDb(initialSql),
+  };
+
+  setAppState('tabs', (tabs) => [...tabs, tab]);
+  setAppState('activeTabId', tab.id);
+}
+
+export function executeActiveTabQuery(overrideSql) {
+  const tab = activeTab();
+  if (!tab) return;
+
+  const sqlToRun = (overrideSql ?? tab.sqlQuery).trim();
+  if (!sqlToRun) return;
+
+  const tabIdx = appState.tabs.findIndex((t) => t.id === tab.id);
+  if (tabIdx === -1) return;
+
+  setAppState('tabs', tabIdx, 'sqlQuery', sqlToRun);
+  setAppState('statusMessage', 'Executing SELECT query...');
+
+  const result = queryWasmDb(sqlToRun);
+  setAppState('tabs', tabIdx, 'result', result);
+
+  if (!appState.queryHistory.includes(sqlToRun)) {
+    setAppState('queryHistory', [sqlToRun, ...appState.queryHistory.slice(0, 49)]);
+  }
+
+  if (result.error) {
+    setAppState('statusMessage', `Query Error: ${result.error}`);
+  } else {
+    setAppState(
+      'statusMessage',
+      `Query executed in ${result.executionTimeMs} ms (${result.preview.rows.length} rows returned)`
+    );
+  }
+
+  refreshDbTables();
+}
+
+export function closeTab(tabId) {
+  const index = appState.tabs.findIndex((tab) => tab.id === tabId);
+  if (index === -1) return;
+
+  const nextTabs = appState.tabs.filter((tab) => tab.id !== tabId);
+  setAppState('tabs', nextTabs);
+
+  if (appState.activeTabId === tabId) {
+    setAppState('activeTabId', nextTabs[Math.min(index, nextTabs.length - 1)]?.id ?? null);
+  }
+}
+
+export function removeFileFromWorkspace(path) {
+  const fileToRemove = appState.files.find((f) => f.path === path);
+  removeFile(path);
+  setAppState(
+    'files',
+    listImportedFiles().map((f) => ({
+      ...f,
+      tableName: sanitizeTableName(f.name),
+    }))
+  );
+
+  if (fileToRemove) {
+    setAppState('tabs', appState.tabs.filter((tab) => tab.file?.path !== path));
+  }
+
+  const current = activeTab();
+  if (current?.file?.path === path) {
+    setAppState('activeTabId', appState.tabs[0]?.id ?? null);
+  }
+
+  refreshDbTables();
+}

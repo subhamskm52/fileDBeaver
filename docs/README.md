@@ -1,19 +1,31 @@
-# FileDB Beaver Documentation Index
+# FileDB Documentation
 
-Welcome to the documentation for **FileDB Beaver**, a DBeaver-style database workbench built with **Svelte 5** and **C++ WebAssembly (WASM)**.
+Documentation for **FileDbeaver** — a DBeaver-style browser workbench. The UI displays **FileDB**. Stack: **SolidJS + JavaScript + C++ WASM**.
 
----
+## Guides
 
-## 📚 Documentation Guides
+| Doc | What it covers |
+|-----|----------------|
+| [FILE_STRUCTURE.md](./FILE_STRUCTURE.md) | Full project tree, component map, entry point, what each file does |
+| [ARCHITECTURE.md](./ARCHITECTURE.md) | Layers, data flow diagrams, import and query lifecycles |
+| [WASM.md](./WASM.md) | How WASM is loaded and called, C++ API surface, adding another WASM module |
 
-1. [**System Architecture & Data Flow**](file:///Users/subham/CLionProjects/FileDbeaver/docs/ARCHITECTURE.md)
-   - Explains how WebAssembly, Emscripten Virtual File System (VFS), and Svelte 5 work together.
-   - Includes Mermaid sequence diagrams for file importing and SQL query execution.
+## Quick orientation
 
-2. [**Complete Codebase File Map**](file:///Users/subham/CLionProjects/FileDbeaver/docs/FILE_STRUCTURE.md)
-   - Detailed breakdown of every folder, component, store, and config file in the project.
-   - Explains inputs, outputs, and responsibilities of each file.
+**Start here when reading code:**
 
-3. [**Svelte 5 Guide for React & Next.js Developers**](file:///Users/subham/CLionProjects/FileDbeaver/docs/REACT_TO_SVELTE_GUIDE.md)
-   - Tailored specifically for React / Next.js developers.
-   - Side-by-side comparison of Svelte 5 Runes (`$state`, `$derived`, `$props`) vs React hooks (`useState`, `useMemo`, props).
+```
+index.html  →  src/index.jsx  →  src/App.jsx  →  components/
+```
+
+**Start here when touching WASM:**
+
+```
+src/lib/wasm-engine.js  →  src/lib/wasm/filedb-wasm.js  →  filedb-wasm.wasm
+```
+
+**Start here when touching state / business logic:**
+
+```
+src/store.js  →  src/lib/wasm-engine.js  +  src/lib/memfs-store.js
+```

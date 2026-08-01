@@ -1,125 +1,199 @@
-# FileDB Beaver — Complete File Map & Directory Guide
+# File & Component Map
 
-This document lists every file and folder in the project, explaining its exact purpose, exported functions, and how it connects to the rest of the application.
+Every folder, file, and UI component — where it lives and what it does.
 
 ---
 
-## Directory Tree
+## Project tree
 
 ```
 FileDbeaver/
-├── docs/                             # Documentation folder
-│   ├── ARCHITECTURE.md               # High-level WASM & data flow architecture
-│   ├── FILE_STRUCTURE.md             # This file map guide
-│   └── REACT_TO_SVELTE_GUIDE.md      # Svelte 5 vs React comparison guide
-├── public/                           # Static assets served by Vite
-│   ├── favicon.svg                   # App favicon
-│   ├── icons.svg                     # UI SVG icon symbols
-│   └── wasm/                         # Public WebAssembly assets
-│       └── filedb-wasm.wasm          # C++ WebAssembly binary module
-├── src/                              # Main application source code
-│   ├── App.svelte                    # Root layout component
-│   ├── main.ts                       # Application entrypoint
-│   ├── app.css                       # Global CSS variables & design tokens
-│   ├── components/                   # UI Components
-│   │   ├── DataPreview.svelte        # Interactive SQL Query Console & Grid View
-│   │   ├── Sidebar.svelte            # Left Database Navigator (Tables & Files)
-│   │   ├── StatusBar.svelte          # Footer status bar & metrics
-│   │   ├── TabBar.svelte             # Open tabs & SQL console manager
-│   │   ├── Toolbar.svelte            # Top header action bar
-│   │   └── WelcomePanel.svelte       # Empty state & quick-start panel
-│   └── lib/                          # Core logic, engine, and stores
-│       ├── app-state.svelte.ts       # Central Svelte 5 reactive store
-│       ├── file-parser.ts            # Client-side file preview utilities
-│       ├── memfs-store.ts            # Browser in-memory filesystem (memfs)
-│       ├── types.ts                  # TypeScript interfaces & types
-│       ├── wasm-engine.ts            # C++ WASM module loader & query wrapper
-│       └── wasm/                     # WASM JavaScript glue code
-│           ├── filedb-wasm.js        # Emscripten JS wrapper (with exported FS)
-│           └── filedb-wasm.d.ts      # TypeScript declaration for WASM module
-├── package.json                      # Project dependencies & npm scripts
-├── svelte.config.js                  # Svelte compiler configuration
-├── tsconfig.app.json                 # TypeScript config for application code
-├── tsconfig.json                     # Main TypeScript config
-├── tsconfig.node.json                 # TypeScript config for Vite/Node scripts
-└── vite.config.ts                    # Vite build tool configuration
+├── docs/                          # Documentation (you are here)
+│   ├── README.md                  # Doc index
+│   ├── FILE_STRUCTURE.md          # This file
+│   ├── ARCHITECTURE.md            # Data flow & layers
+│   └── WASM.md                    # WASM integration deep dive
+│
+├── public/                        # Static files (served at URL root)
+│   ├── favicon.svg
+│   ├── icons.svg
+│   └── wasm/                      # Optional: extra WASM binaries served at /wasm/*
+│       └── .gitkeep
+│
+├── index.html                     # HTML shell, mounts #app, loads index.jsx
+├── vite.config.js                 # Vite + SolidJS + Node polyfills (memfs)
+├── package.json
+│
+└── src/
+    ├── index.jsx                  # ★ ENTRY POINT — renders App into #app
+    ├── App.jsx                    # ★ ROOT LAYOUT — assembles all panels
+    ├── store.js                   # ★ APP STATE — tabs, files, WASM orchestration
+    ├── app.css                    # Global tokens, reset, scrollbar styles
+    │
+    ├── components/                # SolidJS UI (presentation only)
+    │   ├── ui.css                 # Shared component layout styles
+    │   ├── Toolbar.jsx            # Top bar: Import, SQL, Execute, Reload
+    │   ├── Sidebar.jsx            # Left: tables list + file list
+    │   ├── TabBar.jsx             # Tab strip for open tables / SQL consoles
+    │   ├── DataPreview.jsx        # SQL editor + result grid / raw view
+    │   ├── WelcomePanel.jsx       # Empty state when no tab is open
+    │   └── StatusBar.jsx          # Bottom: status message, WASM state
+    │
+    └── lib/                       # Non-UI logic
+        ├── wasm-engine.js         # ★ WASM BRIDGE — load, import, query
+        ├── memfs-store.js         # Browser memfs at /data/ (file metadata)
+        └── wasm/
+            ├── filedb-wasm.js     # Emscripten glue (MODULARIZE factory)
+            └── filedb-wasm.wasm   # Compiled C++ binary (loaded at runtime)
 ```
 
 ---
 
-## Detailed File Breakdown
+## Component tree (UI hierarchy)
 
-### 1. Core Application & Setup
-- [`src/main.ts`](file:///Users/subham/CLionProjects/FileDbeaver/src/main.ts): The JavaScript entry point that mounts the root `<App />` Svelte component onto `#app` in `index.html`.
-- [`src/App.svelte`](file:///Users/subham/CLionProjects/FileDbeaver/src/App.svelte): The primary layout component containing `<Toolbar />`, `<Sidebar />`, `<TabBar />`, `<DataPreview />`, and `<StatusBar />`.
-- [`src/app.css`](file:///Users/subham/CLionProjects/FileDbeaver/src/app.css): Dark-themed CSS design system defining global tokens (`--bg-app`, `--bg-panel`, `--accent`, `--border`, `--font-mono`).
+Starting from the browser entry point:
 
----
+```
+index.html
+└── #app
+    └── index.jsx                    render(App)
+        └── App.jsx
+            ├── Toolbar.jsx          [fixed top]
+            ├── .workspace
+            │   ├── Sidebar.jsx      [left column]
+            │   └── main.main
+            │       ├── TabBar.jsx   [tab strip]
+            │       └── .content
+            │           ├── DataPreview.jsx    when a tab is active
+            │           └── WelcomePanel.jsx   when no tab is open
+            └── StatusBar.jsx        [fixed bottom]
+```
 
-### 2. State & Engine (`src/lib/`)
+### Layout sketch
 
-#### [`src/lib/types.ts`](file:///Users/subham/CLionProjects/FileDbeaver/src/lib/types.ts)
-Contains all TypeScript interface definitions:
-- `ImportedFile`: Metadata for files loaded in browser memory.
-- `TablePreview`: Column array and row records returned from queries.
-- `QueryResult`: Query execution metrics, parsed `TablePreview`, duration in ms, and raw output text.
-- `DbTableInfo`: Metadata for database tables discovered via `sqlite_master`.
-- `DataTab`: Defines state for open tabs (File tabs vs SQL Console tabs).
-- `WasmEngineStatus`: WASM engine loading/error state.
+```
+┌─────────────────────────────────────────────────────────────┐
+│ Toolbar.jsx          FileDB | Import | +SQL | Execute       │
+├──────────────┬──────────────────────────────────────────────┤
+│ Sidebar.jsx  │ TabBar.jsx  [abc.csv] [SQL Console 1] +SQL  │
+│              ├──────────────────────────────────────────────┤
+│ Tables       │                                              │
+│  📋 abc      │  DataPreview.jsx                             │
+│ Files        │  ┌ SQL editor ──────────────────────────┐  │
+│  📊 abc.csv  │  │ SELECT * FROM "abc"                   │  │
+│              │  └───────────────────────────────────────┘  │
+│              │  [grid table or raw WASM text output]        │
+├──────────────┴──────────────────────────────────────────────┤
+│ StatusBar.jsx   Ready | Table: abc | WASM: ready            │
+└─────────────────────────────────────────────────────────────┘
+```
 
-#### [`src/lib/wasm-engine.ts`](file:///Users/subham/CLionProjects/FileDbeaver/src/lib/wasm-engine.ts)
-The bridge between JavaScript/TypeScript and C++ WebAssembly:
-- `loadWasmEngine()`: Instantiates `filedb-wasm.js` and opens an in-memory SQLite database via `db_open(":memory:")`.
-- `importFileToWasmDb(fileName, content, format, tableName)`: Writes file contents to Emscripten VFS and calls `db_import_csv(vfsPath, tableName)` strictly using C++.
-- `queryWasmDb(sql)`: Calls C++ `db_query(sql)` using Emscripten `ccall`, measures execution time in ms, and parses `key=value` string outputs into `TablePreview`.
-- `executeWasmSql(sql)`: Executes non-query SQL statements via `db_execute(sql)`.
-- `getDatabaseTables()`: Queries `sqlite_master` via `db_query` to return all active database tables and schemas for the sidebar.
-- `parseDbQueryResult(rawText)`: Converts WASM `key=value\n\n` text blocks into structured JavaScript array objects.
-
-#### [`src/lib/app-state.svelte.ts`](file:///Users/subham/CLionProjects/FileDbeaver/src/lib/app-state.svelte.ts)
-The central reactive store class managing application state using Svelte 5 runes (`$state`, `$derived`):
-- `files`: Array of imported local files.
-- `dbTables`: Array of active tables in the FileDB WASM engine.
-- `tabs`: Array of open workspace tabs.
-- `activeTab`: Derived property pointing to the currently active tab.
-- `importFiles(fileList)`: Reads files, syncs them to WASM DB via `importFileToWasmDb`, refreshes database tables, and opens new tabs.
-- `refreshDbTables()`: Triggers `sqlite_master` lookup to keep left sidebar updated in real time.
-- `executeActiveTabQuery(sql)`: Executes SQL entered in the interactive console.
-- `openNewQueryConsole()`: Spawns a new SQL Query Editor tab.
-
-#### [`src/lib/memfs-store.ts`](file:///Users/subham/CLionProjects/FileDbeaver/src/lib/memfs-store.ts)
-Manages client-side file storage using `memfs` (an in-memory filesystem mock) at `/data/`.
-
-#### [`src/lib/wasm/filedb-wasm.js`](file:///Users/subham/CLionProjects/FileDbeaver/src/lib/wasm/filedb-wasm.js) & [`filedb-wasm.d.ts`](file:///Users/subham/CLionProjects/FileDbeaver/src/lib/wasm/filedb-wasm.d.ts)
-Emscripten glue code. `Module['FS'] = FS;` is exported so TypeScript can write files into WASM memory.
+When no tab is open, `WelcomePanel.jsx` replaces `DataPreview.jsx` in the content area.
 
 ---
 
-### 3. UI Components (`src/components/`)
+## File responsibilities
 
-#### [`src/components/DataPreview.svelte`](file:///Users/subham/CLionProjects/FileDbeaver/src/components/DataPreview.svelte)
-The main workspace view:
-- **SQL Editor**: Multiline code textarea for typing custom `SELECT` queries with `Ctrl+Enter` execution shortcut.
-- **Preset Buttons**: Quick query shortcuts (`SELECT *`, `COUNT(*)`, `LIMIT 5`).
-- **Metrics Bar**: Displays execution time in ms (`⚡ 1.2 ms`), row count, column count, and `FileDB WASM Core` status badge.
-- **Data Grid Table**: Sticky header table with row numbers, cell tooltips, and real-time client-side filter search box.
-- **Raw View Toggle**: Allows switching between structured grid mode and raw WASM text output.
+### Entry & shell
 
-#### [`src/components/Sidebar.svelte`](file:///Users/subham/CLionProjects/FileDbeaver/src/components/Sidebar.svelte)
-Left Database Navigator:
-- Lists all active tables in FileDB WASM engine (queried live from `sqlite_master`).
-- Provides a **🔄 Refresh** button to re-query database schema.
-- Lists local files stored in `/data/`.
-- Provides **+ SQL** shortcut button to spawn query tabs.
+| File | Role |
+|------|------|
+| `index.html` | Page title **FileDB**, `#app` mount point, script tag → `src/index.jsx` |
+| `src/index.jsx` | Imports global CSS, calls `render(() => <App />, #app)` |
+| `src/App.jsx` | Layout shell; `onMount` → `initEngine()`; `Show` switches Welcome vs DataPreview |
+| `vite.config.js` | `vite-plugin-solid`, `vite-plugin-node-polyfills` for memfs |
 
-#### [`src/components/Toolbar.svelte`](file:///Users/subham/CLionProjects/FileDbeaver/src/components/Toolbar.svelte)
-Top navigation bar containing FileDB Beaver branding, **Import File** button, **New SQL** console button, **Execute Query** button, and **Reload WASM** engine trigger.
+### State (`src/store.js`)
 
-#### [`src/components/TabBar.svelte`](file:///Users/subham/CLionProjects/FileDbeaver/src/components/TabBar.svelte)
-Workspace tab header showing open table/console tabs with active tab highlights, icons (`⚡` for SQL, `📊` for table data), and close buttons.
+Central store using SolidJS `createStore`. Components import functions from here — they do **not** call WASM directly.
 
-#### [`src/components/WelcomePanel.svelte`](file:///Users/subham/CLionProjects/FileDbeaver/src/components/WelcomePanel.svelte)
-Empty-state landing page shown when no tabs are open, with drag & drop file import support and quick-start actions.
+| Export | Purpose |
+|--------|---------|
+| `appState` | Reactive state: `files`, `dbTables`, `tabs`, `activeTabId`, `wasmStatus`, `statusMessage` |
+| `setAppState` | Immutable-style updates to store slices |
+| `activeTab()` | Returns current tab object or `null` |
+| `initEngine()` | Load WASM, seed sample CSV if empty |
+| `importFiles(fileList)` | memfs + `db_import_csv` + open tab |
+| `executeActiveTabQuery(sql?)` | Run SQL on active tab via `db_query` |
+| `openTabForFile` / `openTabForTable` / `openNewQueryConsole` | Tab management |
+| `refreshDbTables()` | Re-query `sqlite_master` for sidebar |
+| `closeTab` / `removeFileFromWorkspace` | Cleanup |
 
-#### [`src/components/StatusBar.svelte`](file:///Users/subham/CLionProjects/FileDbeaver/src/components/StatusBar.svelte)
-Bottom status bar displaying WASM engine status (`FileDB WASM: Ready`), active table name, total tables count, and status messages.
+### WASM bridge (`src/lib/wasm-engine.js`)
+
+Single module that owns the FileDB WASM instance. See [WASM.md](./WASM.md) for full detail.
+
+| Export | C++ call | Purpose |
+|--------|----------|---------|
+| `loadWasmEngine()` | `db_open` | Instantiate glue + open `:memory:` DB |
+| `importFileToWasmDb(...)` | `db_execute`, `db_import_csv`, `db_query` | Write CSV to VFS, import, preview |
+| `queryWasmDb(sql)` | `db_query` | SELECT → parsed grid data |
+| `getDatabaseTables()` | `db_query` on `sqlite_master` | Sidebar table list |
+| `parseDbQueryResult(text)` | — | Parse `col=value` WASM text to rows |
+| `sanitizeTableName(name)` | — | Safe SQLite table name from filename |
+
+### memfs (`src/lib/memfs-store.js`)
+
+Separate from Emscripten VFS. Tracks imported files in browser memory at `/data/<filename>` for the sidebar file list and workspace metadata. WASM import reads file **content** from the `File` object directly (and writes to Emscripten VFS separately).
+
+### Components
+
+| Component | Reads from store | User actions |
+|-----------|------------------|--------------|
+| `Toolbar.jsx` | `appState.activeTabId` | Import file, new SQL tab, execute, reload WASM |
+| `Sidebar.jsx` | `appState.dbTables`, `appState.files`, `wasmStatus` | Open table/file tab, refresh tables, remove file |
+| `TabBar.jsx` | `appState.tabs`, `activeTabId` | Switch tab, close tab, new SQL |
+| `DataPreview.jsx` | Active tab's `sqlQuery`, `result` | Edit SQL, run query, filter rows, grid/raw toggle |
+| `WelcomePanel.jsx` | — | Import, open SQL console, drag-drop files |
+| `StatusBar.jsx` | `statusMessage`, `dbTables`, `files`, `wasmStatus` | Display only |
+
+---
+
+## Who calls whom (logic graph)
+
+```
+Components
+    │
+    ▼
+store.js
+    ├── memfs-store.js     (file list in /data/)
+    └── wasm-engine.js
+            └── wasm/filedb-wasm.js
+                    └── filedb-wasm.wasm (C++)
+```
+
+**Rule:** UI components → `store.js` → `wasm-engine.js`. Never import `filedb-wasm.js` from a component.
+
+---
+
+## Tab object shape (in `appState.tabs`)
+
+Each tab in the store looks like:
+
+```js
+{
+  id: string,              // crypto.randomUUID()
+  title: string,           // file name or "SQL Console N"
+  type: 'file' | 'query',
+  file?: ImportedFile,     // only for file tabs
+  tableName?: string,      // SQLite table name
+  sqlQuery: string,        // current SQL in editor
+  result?: {               // last query result
+    preview: { columns, rows, totalRows },
+    executionTimeMs: number,
+    query: string,
+    error?: string,
+    rawOutput?: string
+  }
+}
+```
+
+---
+
+## npm scripts
+
+| Command | Effect |
+|---------|--------|
+| `npm run dev` | Vite dev server (default http://localhost:5173) |
+| `npm run build` | Production bundle to `dist/` |
+| `npm run preview` | Serve `dist/` locally |

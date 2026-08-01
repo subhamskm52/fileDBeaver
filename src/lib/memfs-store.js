@@ -1,9 +1,8 @@
 import { fs, vol } from 'memfs';
-import type { ImportedFile, FileFormat } from './types';
 
 const DATA_DIR = '/data';
 
-function detectFormat(filename: string): FileFormat {
+function detectFormat(filename) {
   const ext = filename.split('.').pop()?.toLowerCase() ?? '';
   switch (ext) {
     case 'csv':
@@ -20,18 +19,18 @@ function detectFormat(filename: string): FileFormat {
   }
 }
 
-function ensureDataDir(): void {
+function ensureDataDir() {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
 }
 
-export function initMemfs(): void {
+export function initMemfs() {
   vol.reset();
   ensureDataDir();
 }
 
-export async function importFileToMemfs(file: File): Promise<ImportedFile> {
+export async function importFileToMemfs(file) {
   ensureDataDir();
 
   const buffer = await file.arrayBuffer();
@@ -53,10 +52,10 @@ export async function importFileToMemfs(file: File): Promise<ImportedFile> {
   };
 }
 
-export function listImportedFiles(): ImportedFile[] {
+export function listImportedFiles() {
   ensureDataDir();
 
-  const entries = fs.readdirSync(DATA_DIR) as string[];
+  const entries = fs.readdirSync(DATA_DIR);
   return entries.map((name) => {
     const path = `${DATA_DIR}/${name}`;
     const stat = fs.statSync(path);
@@ -65,42 +64,19 @@ export function listImportedFiles(): ImportedFile[] {
       name,
       path,
       format: detectFormat(name),
-      size: stat.size as number,
+      size: stat.size,
       importedAt: new Date(stat.mtimeMs ?? Date.now()),
     };
   });
 }
 
-export function readFileContent(path: string): string {
-  return fs.readFileSync(path, 'utf8') as string;
+export function readFileContent(path) {
+  return fs.readFileSync(path, 'utf8');
 }
 
-export function removeFile(path: string): void {
+export function removeFile(path) {
   if (fs.existsSync(path)) {
     fs.unlinkSync(path);
-  }
-}
-
-/** Sync memfs files into an Emscripten WASM module's virtual filesystem. */
-export function syncMemfsToWasmModule(wasmModule: {
-  FS: {
-    mkdir: (path: string) => void;
-    writeFile: (path: string, data: Uint8Array | string) => void;
-  };
-}): void {
-  ensureDataDir();
-
-  try {
-    wasmModule.FS.mkdir(DATA_DIR);
-  } catch {
-    // directory may already exist
-  }
-
-  const entries = fs.readdirSync(DATA_DIR) as string[];
-  for (const name of entries) {
-    const path = `${DATA_DIR}/${name}`;
-    const content = fs.readFileSync(path) as Uint8Array;
-    wasmModule.FS.writeFile(path, content);
   }
 }
 
