@@ -9,16 +9,6 @@ import {
   sanitizeTableName,
 } from './lib/wasm-engine';
 
-const SAMPLE_CSV = `product_id,product_name,category,price,in_stock,rating,launch_date
-101,iPhone 15,Electronics,799.99,true,4.8,2023-09-22
-102,Galaxy S24,Electronics,749.99,true,4.7,2024-01-17
-103,MacBook Air,Computers,1199.00,true,4.9,2024-03-08
-104,Office Chair,Furniture,189.50,false,4.3,2022-11-15
-105,Mechanical Keyboard,Accessories,129.99,true,4.6,2023-05-10
-106,27 Inch Monitor,Computers,299.99,true,4.5,2024-02-20
-107,Wireless Mouse,Accessories,49.99,true,4.4,2022-08-12
-108,Standing Desk,Furniture,399.00,false,4.7,2023-07-01`;
-
 initMemfs();
 
 export const [appState, setAppState] = createStore({
@@ -48,22 +38,18 @@ export async function initEngine() {
 
   setAppState('statusMessage', 'FileDB WASM Engine ready');
 
-  if (appState.files.length === 0) {
-    const sampleFile = new File([SAMPLE_CSV], 'abc.csv', { type: 'text/csv' });
-    await importFiles([sampleFile]);
-  } else {
-    for (const file of appState.files) {
-      try {
-        const content = readFileContent(file.path);
-        await importFileToWasmDb(file.name, content, file.format, file.tableName);
-      } catch (e) {
-        console.warn(`Failed to sync ${file.name} to WASM DB:`, e);
-      }
+  for (const file of appState.files) {
+    try {
+      const content = readFileContent(file.path);
+      await importFileToWasmDb(file.name, content, file.format, file.tableName);
+    } catch (e) {
+      console.warn(`Failed to sync ${file.name} to WASM DB:`, e);
     }
-    refreshDbTables();
-    if (appState.files.length > 0 && appState.tabs.length === 0) {
-      openTabForFile(appState.files[0]);
-    }
+  }
+
+  refreshDbTables();
+  if (appState.files.length > 0 && appState.tabs.length === 0) {
+    openTabForFile(appState.files[0]);
   }
 }
 
@@ -159,7 +145,7 @@ export function openTabForTable(tableName) {
   setAppState('activeTabId', tab.id);
 }
 
-export function openNewQueryConsole(initialSql = 'SELECT * FROM "abc"') {
+export function openNewQueryConsole(initialSql = '') {
   const tab = {
     id: crypto.randomUUID(),
     title: `SQL Console ${appState.tabs.filter((t) => t.type === 'query').length + 1}`,

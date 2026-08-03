@@ -37,7 +37,7 @@ export default function WelcomePanel() {
 
         <div class="button-row">
           <button class="import-btn" onClick={triggerImport}>Import File</button>
-          <button class="console-btn" onClick={() => openNewQueryConsole('SELECT * FROM "abc"')}>
+          <button class="console-btn" onClick={() => openNewQueryConsole()}>
             Open SQL Console
           </button>
         </div>

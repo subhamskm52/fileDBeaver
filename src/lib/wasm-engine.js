@@ -89,7 +89,7 @@ export function sanitizeTableName(name) {
   return /^[0-9]/.test(sanitized) ? `tbl_${sanitized}` : sanitized || 'data_table';
 }
 
-export async function importFileToWasmDb(fileName, content, _format, tableName) {
+export async function importFileToWasmDb(fileName, content, format, tableName) {
   let mod = await loadWasmEngine();
   if (!mod) {
     mod = await loadWasmEngine(true);
@@ -99,8 +99,9 @@ export async function importFileToWasmDb(fileName, content, _format, tableName) 
   }
 
   const targetTable = tableName || sanitizeTableName(fileName);
-  const cleanFileName = fileName.endsWith('.csv') ? fileName : `${targetTable}.csv`;
-  const vfsPath = `/${cleanFileName}`;
+  const isJson = format === 'json' || format === 'jsonl';
+  const importFn = isJson ? 'db_import_json' : 'db_import_csv';
+  const vfsPath = `/${fileName}`;
 
   try {
     mod.ccall('db_execute', 'number', ['string'], [`DROP TABLE IF EXISTS "${targetTable}"`]);
@@ -110,10 +111,10 @@ export async function importFileToWasmDb(fileName, content, _format, tableName) 
 
   mod.FS.writeFile(vfsPath, content);
 
-  const code = mod.ccall('db_import_csv', 'number', ['string', 'string'], [vfsPath, targetTable]);
+  const code = mod.ccall(importFn, 'number', ['string', 'string'], [vfsPath, targetTable]);
 
   if (code !== 0) {
-    throw new Error(`C++ db_import_csv failed with code ${code}`);
+    throw new Error(`C++ ${importFn} failed with code ${code}`);
   }
 
   const selectSql = `SELECT * FROM "${targetTable}"`;
@@ -136,6 +137,16 @@ export function queryWasmDb(sql) {
   try {
     const rawOutput = wasmModule.ccall('db_query', 'string', ['string'], [sql]);
     const duration = Math.round((performance.now() - startTime) * 100) / 100;
+
+    if (rawOutput?.startsWith('__ERROR__:')) {
+      return {
+        preview: { columns: [], rows: [], totalRows: 0 },
+        executionTimeMs: duration,
+        query: sql,
+        error: rawOutput.slice('__ERROR__:'.length),
+      };
+    }
+
     const preview = parseDbQueryResult(rawOutput);
 
     return { preview, executionTimeMs: duration, query: sql, rawOutput };
