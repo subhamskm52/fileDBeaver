@@ -1,5 +1,6 @@
 import { createSignal, For, Show } from 'solid-js';
 import { appState, executeActiveTabQuery, setAppState } from '../store';
+import QueryHistoryButton from './QueryHistoryButton';
 
 export default function DataPreview(props) {
   const [filterText, setFilterText] = createSignal('');
@@ -63,6 +64,8 @@ export default function DataPreview(props) {
               )}
             </Show>
           </div>
+
+          <QueryHistoryButton />
 
           <button class="run-btn" onClick={runCurrentQuery} title="Execute (Ctrl+Enter)">
             Execute <kbd>Ctrl+Enter</kbd>

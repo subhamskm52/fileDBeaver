@@ -1,4 +1,4 @@
-import { For, Show } from 'solid-js';
+import { createSignal, For, Show, onCleanup } from 'solid-js';
 import {
   appState,
   openNewQueryConsole,
@@ -6,8 +6,10 @@ import {
   openTabForTable,
   refreshDbTables,
   removeFileFromWorkspace,
+  dropTableFromDb,
   activeTab,
 } from '../store';
+import QueryHistoryButton from './QueryHistoryButton';
 
 function formatIcon(format) {
   switch (format) {
@@ -29,16 +31,41 @@ function formatSize(bytes) {
 }
 
 export default function Sidebar() {
+  const [openMenu, setOpenMenu] = createSignal(null);
+
+  const closeMenu = () => setOpenMenu(null);
+
+  const toggleMenu = (id) => {
+    setOpenMenu((current) => (current === id ? null : id));
+  };
+
+  const handleDropTable = (tableName) => {
+    closeMenu();
+    if (window.confirm(`Drop table "${tableName}"? This cannot be undone.`)) {
+      dropTableFromDb(tableName);
+    }
+  };
+
+  const onDocClick = (e) => {
+    if (!e.target.closest('.table-menu-wrap')) closeMenu();
+  };
+
+  document.addEventListener('click', onDocClick);
+  onCleanup(() => document.removeEventListener('click', onDocClick));
+
   return (
     <aside class="sidebar" style={{ width: `${appState.sidebarWidth}px` }}>
       <div class="sidebar-header">
         <span class="title">Navigator</span>
-        <button class="icon-btn" title="Open SQL Console" onClick={() => openNewQueryConsole()}>
-          +SQL
-        </button>
+        <div class="sidebar-header-actions">
+          <QueryHistoryButton />
+          <button class="icon-btn" title="Open SQL Console" onClick={() => openNewQueryConsole()}>
+            +SQL
+          </button>
+        </div>
       </div>
 
-      <div class="tree">
+      <div class="tree tree-tables">
         <div class="section-title">
           <span class="tree-icon">🗄️</span>
           <span>Tables ({appState.dbTables.length})</span>
@@ -63,17 +90,52 @@ export default function Sidebar() {
                       <span class="file-meta">{tbl.columns.length} cols · {tbl.rowCount} rows</span>
                     </span>
                   </button>
+                  <div class="table-menu-wrap">
+                    <button
+                      class="menu-btn"
+                      title="Table actions"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleMenu(tbl.name);
+                      }}
+                    >
+                      ⋮
+                    </button>
+                    <Show when={openMenu() === tbl.name}>
+                      <div class="context-menu">
+                        <button
+                          class="context-menu-item"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            closeMenu();
+                            openTabForTable(tbl.name);
+                          }}
+                        >
+                          Open
+                        </button>
+                        <button
+                          class="context-menu-item danger"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDropTable(tbl.name);
+                          }}
+                        >
+                          Drop table
+                        </button>
+                      </div>
+                    </Show>
+                  </div>
                 </li>
               )}
             </For>
           </ul>
         </Show>
+      </div>
 
-        <div class="divider" />
-
+      <div class="tree tree-files">
         <div class="section-title">
           <span class="tree-icon">📁</span>
-          <span>Files</span>
+          <span>Files ({appState.files.length})</span>
         </div>
 
         <Show when={appState.files.length > 0} fallback={<div class="empty-hint">Import a file to begin</div>}>

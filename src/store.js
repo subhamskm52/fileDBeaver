@@ -7,6 +7,9 @@ import {
   getWasmStatus,
   getDatabaseTables,
   sanitizeTableName,
+  dropTable,
+  executeWasmSql,
+  isNonQuerySql,
 } from './lib/wasm-engine';
 
 initMemfs();
@@ -48,9 +51,6 @@ export async function initEngine() {
   }
 
   refreshDbTables();
-  if (appState.files.length > 0 && appState.tabs.length === 0) {
-    openTabForFile(appState.files[0]);
-  }
 }
 
 export function refreshDbTables() {
@@ -70,7 +70,7 @@ export async function importFiles(fileList) {
 
     try {
       const text = await file.text();
-      const { queryResult } = await importFileToWasmDb(file.name, text, imported.format, tableName);
+      await importFileToWasmDb(file.name, text, imported.format, tableName);
 
       setAppState(
         'files',
@@ -81,7 +81,7 @@ export async function importFiles(fileList) {
       );
 
       refreshDbTables();
-      openTabForFile(imported, queryResult);
+      setAppState('statusMessage', `Imported ${imported.name} → table "${tableName}"`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error(`Import failed for ${file.name}:`, err);
@@ -158,6 +158,32 @@ export function openNewQueryConsole(initialSql = '') {
   setAppState('activeTabId', tab.id);
 }
 
+export function openQueryInNewTab(sql) {
+  const trimmed = sql.trim();
+  if (!trimmed) return;
+
+  const tab = {
+    id: crypto.randomUUID(),
+    title: `SQL Console ${appState.tabs.filter((t) => t.type === 'query').length + 1}`,
+    type: 'query',
+    sqlQuery: trimmed,
+    result: {
+      preview: { columns: [], rows: [], totalRows: 0 },
+      executionTimeMs: 0,
+      query: trimmed,
+    },
+  };
+
+  setAppState('tabs', (tabs) => [...tabs, tab]);
+  setAppState('activeTabId', tab.id);
+  executeActiveTabQuery(trimmed);
+}
+
+function addToQueryHistory(sql) {
+  if (!sql || appState.queryHistory.includes(sql)) return;
+  setAppState('queryHistory', [sql, ...appState.queryHistory.slice(0, 49)]);
+}
+
 export function executeActiveTabQuery(overrideSql) {
   const tab = activeTab();
   if (!tab) return;
@@ -169,14 +195,38 @@ export function executeActiveTabQuery(overrideSql) {
   if (tabIdx === -1) return;
 
   setAppState('tabs', tabIdx, 'sqlQuery', sqlToRun);
+
+  if (isNonQuerySql(sqlToRun)) {
+    setAppState('statusMessage', 'Executing SQL...');
+    const { ok, error } = executeWasmSql(sqlToRun);
+    if (!ok) {
+      setAppState('statusMessage', `Query Error: ${error}`);
+      setAppState('tabs', tabIdx, 'result', {
+        preview: { columns: [], rows: [], totalRows: 0 },
+        executionTimeMs: 0,
+        query: sqlToRun,
+        error,
+      });
+    } else {
+      setAppState('tabs', tabIdx, 'result', {
+        preview: { columns: [], rows: [], totalRows: 0 },
+        executionTimeMs: 0,
+        query: sqlToRun,
+        rawOutput: 'OK',
+      });
+      setAppState('statusMessage', 'SQL executed successfully');
+    }
+    addToQueryHistory(sqlToRun);
+    refreshDbTables();
+    return;
+  }
+
   setAppState('statusMessage', 'Executing SELECT query...');
 
   const result = queryWasmDb(sqlToRun);
   setAppState('tabs', tabIdx, 'result', result);
 
-  if (!appState.queryHistory.includes(sqlToRun)) {
-    setAppState('queryHistory', [sqlToRun, ...appState.queryHistory.slice(0, 49)]);
-  }
+  addToQueryHistory(sqlToRun);
 
   if (result.error) {
     setAppState('statusMessage', `Query Error: ${result.error}`);
@@ -202,6 +252,24 @@ export function closeTab(tabId) {
   }
 }
 
+export function dropTableFromDb(tableName) {
+  const { ok, error } = dropTable(tableName);
+  if (!ok) {
+    setAppState('statusMessage', `Drop failed: ${error}`);
+    return;
+  }
+
+  const nextTabs = appState.tabs.filter((tab) => tab.tableName !== tableName);
+  setAppState('tabs', nextTabs);
+
+  if (!nextTabs.find((t) => t.id === appState.activeTabId)) {
+    setAppState('activeTabId', nextTabs[0]?.id ?? null);
+  }
+
+  refreshDbTables();
+  setAppState('statusMessage', `Dropped table "${tableName}"`);
+}
+
 export function removeFileFromWorkspace(path) {
   const fileToRemove = appState.files.find((f) => f.path === path);
   removeFile(path);
@@ -214,7 +282,9 @@ export function removeFileFromWorkspace(path) {
   );
 
   if (fileToRemove) {
-    setAppState('tabs', appState.tabs.filter((tab) => tab.file?.path !== path));
+    const tableName = fileToRemove.tableName || sanitizeTableName(fileToRemove.name);
+    dropTable(tableName);
+    setAppState('tabs', appState.tabs.filter((tab) => tab.file?.path !== path && tab.tableName !== tableName));
   }
 
   const current = activeTab();

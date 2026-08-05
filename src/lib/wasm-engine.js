@@ -123,6 +123,35 @@ export async function importFileToWasmDb(fileName, content, format, tableName) {
   return { tableName: targetTable, queryResult };
 }
 
+export function executeWasmSql(sql) {
+  if (!wasmModule) {
+    return { ok: false, error: status.error || 'WASM Engine is loading or not initialized' };
+  }
+  try {
+    const code = wasmModule.ccall('db_execute', 'number', ['string'], [sql]);
+    return code === 0 ? { ok: true } : { ok: false, error: `db_execute returned code ${code}` };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Error executing SQL in FileDB WASM' };
+  }
+}
+
+export function dropTable(tableName) {
+  return executeWasmSql(`DROP TABLE IF EXISTS "${tableName}"`);
+}
+
+export function getTableRowCount(tableName) {
+  const result = queryWasmDb(`SELECT count(*) AS cnt FROM "${tableName}"`);
+  if (result.error) return 0;
+  const row = result.preview?.rows?.[0];
+  if (!row) return 0;
+  const val = row.cnt ?? row['count(*)'];
+  return Number(val) || 0;
+}
+
+export function isNonQuerySql(sql) {
+  return /^\s*(DROP|CREATE|ALTER|INSERT|UPDATE|DELETE|TRUNCATE|REPLACE)\b/i.test(sql.trim());
+}
+
 export function queryWasmDb(sql) {
   if (!wasmModule) {
     return {
@@ -177,10 +206,10 @@ export function getDatabaseTables() {
       const name = row['name'];
       if (!name) continue;
 
-      const sample = queryWasmDb(`SELECT * FROM "${name}" LIMIT 500`);
+      const sample = queryWasmDb(`SELECT * FROM "${name}" LIMIT 1`);
       tables.push({
         name,
-        rowCount: sample.preview.rows.length,
+        rowCount: getTableRowCount(name),
         columns: sample.preview.columns,
       });
     }
